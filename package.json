@@ -1,0 +1,13 @@
+{
+  "name": "pi-openai-modes",
+  "version": "0.1.0",
+  "description": "Session-only Fast and Persistent reasoning controls for Pi",
+  "type": "module",
+  "keywords": ["pi-package"],
+  "repository": "github:BinaryCheater/pi-openai-modes",
+  "pi": { "extensions": ["./index.ts"] },
+  "peerDependencies": { "@earendil-works/pi-coding-agent": "*" },
+  "scripts": {
+    "test": "node --experimental-strip-types --test test/*.test.mjs"
+  }
+}
