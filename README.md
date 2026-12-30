@@ -19,13 +19,15 @@ Select a model in Pi, then run any of these commands separately:
 
 For example, select `openai-codex/gpt-6.3-astra`, enter `/persistent on`, then send your task. Add `/fast on` if you also want to request priority service. A bare command reports the requested setting without toggling it. Commands do not start a model turn.
 
+In Orca structured chats, `/fast` and `/persistent` open a picker showing the current setting. Choose **On** or **Off**, or dismiss to leave it unchanged. Explicit `on` and `off` commands apply immediately without a dialog. Other clients keep Pi's regular notifications. The picker uses Pi's UI channel, not a message in the model's context.
+
 To keep the extension installed, run `pi install git:github.com/BinaryCheater/pi-openai-modes` in your shell. To remove it, run `pi remove git:github.com/BinaryCheater/pi-openai-modes`. Restart Pi or use `/reload` after changing installed packages.
 
 ## What changes
 
 - **Fast** sets `service_tier` to `priority` on OpenAI and OpenAI Codex Responses requests. When off, it leaves Pi's tier alone rather than forcing `default`.
 - **Persistent** only targets `gpt-6.3-astra`. It removes fixed effort from the request and thinking-level updates, requests a `24h` deadline, and includes the hosted `clock` tool and encrypted reasoning for replay. Pi's thinking setting is unchanged and applies again when you switch Persistent off.
-- Both switches reset on model/provider change, tree navigation, session replacement or reload. No preferences or timing data are written to disk by this extension.
+- Both switches reset on model/provider change, tree navigation, session replacement or reload. Preferences and timing data stay in memory.
 - No new Pi tools, provider registrations, system prompt edits, credential access, background requests or runtime dependencies. The extension uses Pi's existing transport. See [the full extension](index.ts).
 
 ## Limits

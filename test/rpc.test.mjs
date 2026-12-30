@@ -53,10 +53,13 @@ async function exercise(t, provider) {
   await writeFile(join(dir, "settings.json"), JSON.stringify({ transport: "sse", retry: { enabled: false } }));
   await writeFile(join(dir, "fixture.txt"), "from-the-local-fixture");
 
+  const orca = provider === "openai-codex";
+  const feedback = [];
   const child = spawn("pi", ["--mode", "rpc", "--offline", "--agent-dir", dir, "--no-session", "--no-approve",
     "--no-context-files", "--no-skills", "--no-extensions", "-e", root, "--tools", "read",
     "--model", `${provider}/gpt-6.3-astra`, "--thinking", "high"], {
-    cwd: dir, env: { HOME: dir, PATH: process.env.PATH }, stdio: ["pipe", "pipe", "inherit"],
+    cwd: dir, env: { HOME: dir, PATH: process.env.PATH, ...(orca && { ORCA_STRUCTURED_SESSION: "1" }) },
+    stdio: ["pipe", "pipe", "inherit"],
   });
   const exited = once(child, "exit");
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
@@ -65,6 +68,11 @@ async function exercise(t, provider) {
       const { value, done } = await lines.next();
       assert.ok(!done, "Pi closed its RPC stream early");
       const event = JSON.parse(value);
+      assert.ok(!(event.type === "message_end" && event.message?.role === "custom"), "unexpected transcript entry");
+      if (event.type === "extension_ui_request" && event.method === "notify") {
+        assert.ok(!orca);
+        feedback.push(event.message);
+      }
       if (event.type === "extension_error" || event.success === false) assert.fail(JSON.stringify(event));
       if (predicate(event)) return event;
     }
@@ -75,9 +83,31 @@ async function exercise(t, provider) {
     assert.equal(reply.data.disposition, expected);
     if (expected === "started") await until(e => e.type === "agent_settled");
   }
+  async function select(command, current, value) {
+    child.stdin.write(JSON.stringify({ type: "prompt", message: command }) + "\n");
+    const dialog = await until(e => e.type === "extension_ui_request" || e.type === "response");
+    const reply = value ? { value } : { cancelled: true };
+    child.stdin.write(JSON.stringify({ type: "extension_ui_response", id: dialog.id, ...reply }) + "\n");
+    assert.equal(dialog.method, "select");
+    assert.deepEqual(dialog.options, ["On", "Off"]);
+    assert.ok(dialog.title.toLowerCase().startsWith(`${command.slice(1)} · ${current}`));
+    const ack = await until(e => e.type === "response" && e.command === "prompt");
+    assert.equal(ack.data.disposition, "handled");
+  }
   try {
-    await prompt("/fast on", "handled");
-    await prompt("/persistent on", "handled");
+    if (orca) {
+      await select("/fast", "off", "On");
+      await select("/fast", "on", undefined);
+      await select("/fast", "on", "Off");
+      await select("/persistent", "off", "On");
+      await select("/fast", "off", "On");
+    } else {
+      await prompt("/fast", "handled");
+      await prompt("/persistent", "handled");
+      assert.deepEqual(feedback, ["fast: off", "persistent: off"]);
+      await prompt("/fast on", "handled");
+      await prompt("/persistent on", "handled");
+    }
     assert.equal(requests.length, 0);
     await prompt("Read the fixture", "started");
     assert.equal(requests.length, 2);
@@ -102,6 +132,12 @@ async function exercise(t, provider) {
     assert.ok(normal.reasoning.effort === "high" || normal.input.some(item => item.reasoning?.effort === "high"));
     assert.ok(!normal.tools?.some(tool => tool.type === "clock"));
     assert.ok(!normal.input.some(item => item.type === "reasoning_deadline"));
+    if (orca) {
+      await select("/fast", "off", undefined);
+      await select("/persistent", "off", undefined);
+      assert.equal(requests.length, 3);
+    } else assert.deepEqual(feedback.slice(-2), ["persistent: off", "fast: off"]);
+    for (const req of requests) assert.doesNotMatch(JSON.stringify(req.input), /requested mode|\/(?:fast|persistent)\b/);
   } finally {
     child.stdin.end();
     await exited;

@@ -109,22 +109,38 @@ export default function openaiModes(pi: ExtensionAPI) {
   pi.on("agent_settled", clearHistory);
 
   for (const name of ["fast", "persistent"] as const) {
+    const label = name === "fast" ? "Fast" : "Persistent";
     const description = name === "fast" ? "Request priority service" : "Request 24h reasoning on GPT-6.3 Astra";
     pi.registerCommand(name, {
       description: `${description} [on|off]; no argument shows status`,
       async handler(args, ctx) {
-        const action = args.trim().toLowerCase();
-        if (action && action !== "on" && action !== "off") return ctx.ui.notify(`Usage: /${name} [on|off]`, "warning");
+        const orca = ctx.mode === "rpc" && process.env.ORCA_STRUCTURED_SESSION === "1";
+        let action = args.trim().toLowerCase();
+        const problem = !["", "on", "off"].includes(action) ? `Usage: /${name} [on|off]`
+          : !responses(ctx.model) ? "Select an OpenAI or OpenAI Codex Responses model."
+          : name === "persistent" && ctx.model?.id !== astra ? `Persistent requires ${astra}.`
+          : undefined;
+        if (problem && (action || orca) && action !== "off") {
+          if (orca) await ctx.ui.select(problem, ["OK"]);
+          else ctx.ui.notify(problem, "warning");
+          return;
+        }
+        // Orca renders RPC dialogs but ignores notifications. Never add a chat message.
+        if (orca && !action) {
+          const current = modes[name] ? "On" : "Off";
+          const title = `${label} · ${current} (requested mode). Enabling may increase usage.`;
+          const choice = await ctx.ui.select(title, ["On", "Off"]);
+          if (choice !== "On" && choice !== "Off") return;
+          action = choice.toLowerCase();
+        }
         if (action === "on") {
-          if (!responses(ctx.model)) return ctx.ui.notify("Select an OpenAI or OpenAI Codex Responses model.", "warning");
-          if (name === "persistent" && ctx.model?.id !== astra) return ctx.ui.notify(`Persistent requires ${astra}.`, "warning");
           modes[name] = true;
         } else if (action === "off") {
           modes[name] = false;
           if (name === "persistent") clearHistory();
         }
         const status = modes[name] ? "on (requested; may cost more)" : "off";
-        ctx.ui.notify(`${name}: ${status}`, "info");
+        if (!orca) ctx.ui.notify(`${name}: ${status}`, "info");
       },
     });
   }

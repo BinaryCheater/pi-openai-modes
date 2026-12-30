@@ -1,6 +1,6 @@
 {
   "name": "pi-openai-modes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Session-only Fast and Persistent reasoning controls for Pi",
   "type": "module",
   "keywords": ["pi-package"],
